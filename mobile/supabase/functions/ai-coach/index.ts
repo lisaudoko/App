@@ -224,13 +224,34 @@ ${JSON.stringify(squadContext, null, 2)}`;
       messages,
     });
 
+    // Pull the first text chunk before responding so an upstream failure (e.g. exhausted
+    // credits) surfaces as a real 503 the client can recognise, instead of error text
+    // arriving inside a 200 stream and rendering as an ordinary assistant reply.
+    const iterator = anthropicStream[Symbol.asyncIterator]();
+    let firstText: string | null = null;
+    try {
+      while (firstText === null) {
+        const { value, done } = await iterator.next();
+        if (done) break;
+        if (value.type === 'content_block_delta' && value.delta.type === 'text_delta') firstText = value.delta.text;
+      }
+    } catch (err) {
+      return new Response(
+        JSON.stringify({ error: friendlyErrorMessage(err, "Sorry, I couldn't answer that. Please try again."), code: 'ai_unavailable' }),
+        { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+      );
+    }
+
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
       async start(controller) {
         try {
-          for await (const event of anthropicStream) {
-            if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-              controller.enqueue(encoder.encode(event.delta.text));
+          if (firstText !== null) controller.enqueue(encoder.encode(firstText));
+          while (true) {
+            const { value, done } = await iterator.next();
+            if (done) break;
+            if (value.type === 'content_block_delta' && value.delta.type === 'text_delta') {
+              controller.enqueue(encoder.encode(value.delta.text));
             }
           }
         } catch (err) {

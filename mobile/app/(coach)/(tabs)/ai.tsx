@@ -34,6 +34,8 @@ async function fetchAiMessagesUsedToday(): Promise<number> {
   return data.usage_date === today ? data.message_count : 0;
 }
 
+class AiUnavailableError extends Error {}
+
 async function streamAiCoach(
   message: string,
   conversationHistory: { role: 'user' | 'assistant'; content: string }[],
@@ -64,7 +66,9 @@ async function streamAiCoach(
       try {
         const parsed = JSON.parse(text);
         if (typeof parsed?.error === 'string') message = parsed.error;
-      } catch {
+        if (parsed?.code === 'ai_unavailable') throw new AiUnavailableError(message);
+      } catch (err) {
+        if (err instanceof AiUnavailableError) throw err;
         // Not JSON — keep the generic message rather than showing raw text.
       }
     }
@@ -92,8 +96,10 @@ export default function AiAssistantScreen() {
   const [deepAnalysis, setDeepAnalysis] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [usedToday, setUsedToday] = useState(0);
+  const [aiPaused, setAiPaused] = useState(false);
 
   const limitReached = usedToday >= DAILY_MESSAGE_LIMIT;
+  const inputDisabled = limitReached || aiPaused;
 
   useEffect(() => {
     fetchAiMessagesUsedToday().then(setUsedToday).catch(() => {});
@@ -107,7 +113,7 @@ export default function AiAssistantScreen() {
     const trimmed = question.trim();
     // Server-side (increment_ai_message_usage) is the real enforcement — this is just
     // instant client-side feedback so a maxed-out coach can't even fire the request.
-    if (!trimmed || thinking || limitReached) return;
+    if (!trimmed || thinking || inputDisabled) return;
     setInput('');
     setError(null);
 
@@ -131,6 +137,7 @@ export default function AiAssistantScreen() {
       setUsedToday((n) => n + 1);
     } catch (err) {
       setThinking(false);
+      if (err instanceof AiUnavailableError) setAiPaused(true);
       setError(err instanceof Error ? err.message : 'Something went wrong. Try again.');
     } finally {
       setThinking(false);
@@ -245,10 +252,12 @@ export default function AiAssistantScreen() {
         </TouchableWithoutFeedback>
 
         <View style={{ paddingHorizontal: 16, paddingTop: 6, backgroundColor: colors.surface }}>
-          <Text style={{ fontSize: 12, color: limitReached ? colors.danger : colors.textFaint }}>
-            {limitReached
-              ? "Daily limit reached (3/3) — resets tomorrow."
-              : `${usedToday}/${DAILY_MESSAGE_LIMIT} questions used today`}
+          <Text style={{ fontSize: 12, color: inputDisabled ? colors.danger : colors.textFaint }}>
+            {aiPaused
+              ? 'AI assistant is paused right now — try again later.'
+              : limitReached
+                ? "Daily limit reached (3/3) — resets tomorrow."
+                : `${usedToday}/${DAILY_MESSAGE_LIMIT} questions used today`}
           </Text>
         </View>
 
@@ -266,9 +275,9 @@ export default function AiAssistantScreen() {
           <TextInput
             value={input}
             onChangeText={setInput}
-            placeholder={limitReached ? 'Daily limit reached' : 'Ask anything about your squad…'}
+            placeholder={aiPaused ? 'AI assistant paused' : limitReached ? 'Daily limit reached' : 'Ask anything about your squad…'}
             placeholderTextColor={colors.textFaint}
-            editable={!limitReached}
+            editable={!inputDisabled}
             style={{
               flex: 1,
               borderWidth: 1,
@@ -278,7 +287,7 @@ export default function AiAssistantScreen() {
               paddingVertical: 9,
               fontSize: 17,
               color: colors.text,
-              opacity: limitReached ? 0.5 : 1,
+              opacity: inputDisabled ? 0.5 : 1,
             }}
             onSubmitEditing={() => send(input)}
             returnKeyType="send"
@@ -287,7 +296,7 @@ export default function AiAssistantScreen() {
             onPress={() => send(input)}
             accessibilityRole="button"
             accessibilityLabel="Send message"
-            accessibilityState={{ disabled: thinking || limitReached }}
+            accessibilityState={{ disabled: thinking || inputDisabled }}
             style={{
               width: 44,
               height: 44,
@@ -295,9 +304,9 @@ export default function AiAssistantScreen() {
               backgroundColor: colors.accent,
               alignItems: 'center',
               justifyContent: 'center',
-              opacity: thinking || limitReached ? 0.5 : 1,
+              opacity: thinking || inputDisabled ? 0.5 : 1,
             }}
-            disabled={thinking || limitReached}
+            disabled={thinking || inputDisabled}
           >
             <Ionicons name="arrow-up" size={16} color={colors.accentText} />
           </Pressable>

@@ -128,6 +128,7 @@ export default function AddAthleteScreen() {
             Send these login details to them:{'\n'}
             <Text style={{ fontWeight: '600', color: colors.text }}>{email}</Text> / {password}
           </Text>
+          <View style={{ alignSelf: 'stretch' }}>
           <Button label="Share with athlete" onPress={handleShareCredentials} />
           <Button label={copied ? 'Copied!' : 'Copy login details'} variant="outline" onPress={handleCopyCredentials} />
           <Button label="Back to squad" variant="outline" onPress={() => router.replace('/(coach)/(tabs)')} />
@@ -147,6 +148,7 @@ export default function AddAthleteScreen() {
               if (programmeEventGroups.length !== 1) setEventGroup(null);
             }}
           />
+          </View>
         </Screen>
       </View>
     );
