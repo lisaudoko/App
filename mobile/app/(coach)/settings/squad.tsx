@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Share, Text, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useFocusEffect } from 'expo-router/react-navigation';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,6 +10,7 @@ import { ATHLETE_STATUS_LABEL, type Athlete } from '@/data/types';
 import { Screen } from '@/components/Screen';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { Card } from '@/components/Card';
+import { Button } from '@/components/Button';
 import { LoadingState } from '@/components/LoadingState';
 
 export default function ManageSquadScreen() {
@@ -18,6 +20,10 @@ export default function ManageSquadScreen() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [resettingId, setResettingId] = useState<string | null>(null);
+  const [resetResult, setResetResult] = useState<{ name: string; email: string; password: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [confirmResetId, setConfirmResetId] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -54,6 +60,37 @@ export default function ManageSquadScreen() {
     }
   }
 
+  async function handleResetPassword(athlete: Athlete) {
+    // Resetting locks out the athlete's current password, so require a second tap.
+    if (confirmResetId !== athlete.id) {
+      setConfirmResetId(athlete.id);
+      setError(null);
+      setTimeout(() => setConfirmResetId((cur) => (cur === athlete.id ? null : cur)), 3000);
+      return;
+    }
+    setConfirmResetId(null);
+    setResettingId(athlete.id);
+    setError(null);
+    try {
+      const { email, password } = await repository.resetAthletePassword(athlete.id);
+      setResetResult({ name: athlete.name, email, password });
+      setCopied(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not reset that password');
+    } finally {
+      setResettingId(null);
+    }
+  }
+
+  function resetMessage(r: { email: string; password: string }) {
+    return `Your TRU Performance password has been reset.
+
+Email: ${r.email}
+Temporary password: ${r.password}
+
+Sign in with these, then choose a new password.`;
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <ScreenHeader title="Manage squad" subtitle={`${athletes.length} athlete${athletes.length === 1 ? '' : 's'}`} onBack={() => router.back()} />
@@ -62,6 +99,25 @@ export default function ManageSquadScreen() {
       ) : (
         <Screen onRefresh={async () => load()}>
           {error && <Text style={{ color: colors.danger, fontSize: 13, marginBottom: 8 }}>{error}</Text>}
+          {resetResult && (
+            <Card>
+              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.text }}>Password reset for {resetResult.name}</Text>
+              <Text style={{ fontSize: 14, color: colors.textMuted, marginTop: 4, lineHeight: 20 }}>
+                Send them this temporary password. It won&apos;t be shown again, and they&apos;ll be asked to choose their own when they sign in.
+              </Text>
+              <Text selectable style={{ fontSize: 18, fontWeight: '600', color: colors.text, marginTop: 8 }}>{resetResult.password}</Text>
+              <Button label="Share with athlete" onPress={() => Share.share({ message: resetMessage(resetResult) }).catch(() => {})} />
+              <Button
+                label={copied ? 'Copied!' : 'Copy login details'}
+                variant="outline"
+                onPress={async () => {
+                  await Clipboard.setStringAsync(resetMessage(resetResult));
+                  setCopied(true);
+                }}
+              />
+              <Button label="Done" variant="outline" onPress={() => setResetResult(null)} />
+            </Card>
+          )}
           {athletes.length === 0 && (
             <Text style={{ fontSize: 15, color: colors.textMuted, textAlign: 'center', marginTop: 40 }}>No athletes yet.</Text>
           )}
@@ -75,6 +131,27 @@ export default function ManageSquadScreen() {
                     {athlete.event || 'No event set'} · {ATHLETE_STATUS_LABEL[athlete.status]}
                   </Text>
                 </View>
+                <Pressable
+                  onPress={() => handleResetPassword(athlete)}
+                  disabled={resettingId === athlete.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={confirmResetId === athlete.id ? `Confirm reset password for ${athlete.name}` : `Reset password for ${athlete.name}`}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 10,
+                    paddingVertical: 7,
+                    borderRadius: 8,
+                    backgroundColor: confirmResetId === athlete.id ? colors.accent : 'transparent',
+                    opacity: resettingId === athlete.id ? 0.5 : 1,
+                  }}
+                >
+                  <Ionicons name="key-outline" size={16} color={confirmResetId === athlete.id ? colors.accentText : colors.textMuted} />
+                  {confirmResetId === athlete.id && (
+                    <Text style={{ fontSize: 13, fontWeight: '600', color: colors.accentText }}>Reset?</Text>
+                  )}
+                </Pressable>
                 <Pressable
                   onPress={() => handleRemove(athlete.id)}
                   disabled={removingId === athlete.id}

@@ -402,6 +402,13 @@ export const repository = {
     if (error) throw new Error(await edgeFunctionErrorMessage(error, 'Could not remove that athlete'));
   },
 
+  /** Generates a temporary password for a locked-out athlete; they must change it on next login. */
+  async resetAthletePassword(athleteId: string): Promise<{ email: string; password: string }> {
+    const { data, error } = await supabase.functions.invoke('reset-athlete-password', { body: { athleteId } });
+    if (error) throw new Error(await edgeFunctionErrorMessage(error, 'Could not reset that password'));
+    return data as { email: string; password: string };
+  },
+
   /** Head-coach-only: lists assistant coaches in the caller's own programme. */
   async getAssistantCoaches(): Promise<{ id: string; name: string; email: string; joinedAt: string }[]> {
     const {
