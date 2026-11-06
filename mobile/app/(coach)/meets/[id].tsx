@@ -204,6 +204,10 @@ export default function MeetDetailScreen() {
           </Card>
         </Pressable>
 
+        {entries.length > 0 && !meet.completed && (
+          <Button label="Competition day mode" onPress={() => id && router.push(`/(coach)/meets/${id}/live`)} />
+        )}
+
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, marginTop: 8 }}>
           <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>Athletes ({entries.length})</Text>
           <Pressable onPress={openPicker} accessibilityRole="button" accessibilityLabel="Add athlete" hitSlop={8}>
