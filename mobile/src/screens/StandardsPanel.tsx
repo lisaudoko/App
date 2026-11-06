@@ -9,6 +9,8 @@ import { Card } from '@/components/Card';
 import { Pill } from '@/components/Pill';
 import { ProgressBar } from '@/components/ProgressBar';
 import { LoadingState } from '@/components/LoadingState';
+import { Button } from '@/components/Button';
+import { shareStandardsReportPdf } from '@/lib/exportStandardsPdf';
 import { EVENT_GROUP_DIRECTION, computeGap, formatPerformance, type EventGroup, type PerformanceUnit } from '@/lib/formatPerformance';
 
 /** Qualifying standards, now embedded as the "Standards" pane of the Meets tab (Prompt 8) rather than its own tab. */
@@ -16,6 +18,8 @@ export function StandardsPanel() {
   const { colors } = useAppTheme();
   const { data, loading } = useProgrammeData();
   const [selectedMeetId, setSelectedMeetId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const meet = data.meets.find((m) => m.id === selectedMeetId) ?? data.meets[0];
 
@@ -30,6 +34,19 @@ export function StandardsPanel() {
         return { event, standard: meet.standards[event], athletes, eventGroup };
       });
   }, [data.athletes, meet]);
+
+  async function handleExportPdf() {
+    if (!meet || exporting) return;
+    setExporting(true);
+    setExportError(null);
+    try {
+      await shareStandardsReportPdf(meet, data.athletes, data.weeklyLogs);
+    } catch {
+      setExportError('Could not create the PDF. Please try again.');
+    } finally {
+      setExporting(false);
+    }
+  }
 
   if (loading) return <LoadingState />;
 
@@ -76,6 +93,12 @@ export function StandardsPanel() {
         </View>
       </ScrollView>
 
+      {byEvent.length > 0 && (
+        <>
+          <Button label="Export report (PDF)" variant="outline" loading={exporting} onPress={handleExportPdf} />
+          {exportError && <Text style={{ color: colors.danger, fontSize: 13, marginBottom: 8 }}>{exportError}</Text>}
+        </>
+      )}
       {byEvent.length === 0 && (
         <Text style={{ fontSize: 15, color: colors.textMuted, textAlign: 'center', marginTop: 24 }}>
           This meet has no standards matching your athletes&apos; events yet.

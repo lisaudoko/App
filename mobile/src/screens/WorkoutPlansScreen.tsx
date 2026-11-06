@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppTheme } from '@/theme/ThemeProvider';
 import { repository, defaultWorkoutTemplate } from '@/data/repository';
-import { shareWorkout } from '@/lib/shareWorkout';
+import { shareWorkout, shareWorkoutPdf } from '@/lib/shareWorkout';
 import { computeExerciseWeight } from '@/engine/workoutWeight';
 import { genId } from '@/lib/id';
 import { DAY_LABELS, todayAsWorkoutDay, type BlockExercise, type EventGroup, type Workout, type WorkoutBlock } from '@/data/types';
@@ -304,7 +304,17 @@ export function WorkoutPlansScreen({
 
   function handleExport() {
     if (!workout) return;
-    shareWorkout(`Week ${workout.weekNumber} plan`, workout, primaryGroup, null);
+    const title = `Week ${workout.weekNumber} plan`;
+    Alert.alert('Export plan', undefined, [
+      {
+        text: 'Share as PDF',
+        onPress: () => {
+          shareWorkoutPdf(title, workout, primaryGroup, null, weightUnit).catch(() => setError('Could not create the PDF. Please try again.'));
+        },
+      },
+      { text: 'Share as text', onPress: () => shareWorkout(title, workout, primaryGroup, null) },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   }
 
   const visibleBlocks = workout?.blocks.filter((b) => (b.day ?? null) === selectedDay) ?? [];
