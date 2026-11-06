@@ -6,12 +6,16 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { Expo } from 'npm:expo-server-sdk@3';
 import { corsHeaders } from '../_shared/cors.ts';
 import { projectToWeek, computeGap, isBetter, formatPerformance, type Direction } from '../_shared/projections.ts';
+import { detectOverreach, isFirstTimeAtStandard } from '../_shared/patterns.ts';
 
 const HIGH_RPE_THRESHOLD = 8;
 const STRENGTH_INCREASE_THRESHOLD = 0.1; // 10%
 const FLAT_PERFORMANCE_WEEKS = 3;
 const FLAT_PERFORMANCE_RANGE = 0.3; // metres, or seconds for sprints
 const QUALIFYING_HORIZON_WEEKS = 4;
+// Pattern alerts (anomaly, qualifying risk) are re-evaluated on every log and every weekly sweep,
+// so while the condition holds they'd re-notify the coach each time. Suppress repeats inside this window.
+const REPEAT_ALERT_WINDOW_DAYS = 6;
 
 const EVENT_GROUP_DIRECTION: Record<string, Direction> = {
   throws: 'higher_better',
@@ -79,7 +83,24 @@ async function log(
   // athleteId always rides along so the app can deep-link straight to that athlete's detail
   // screen (the original behavior) — extraData adds more without disturbing existing callers.
   extraData: Record<string, unknown> = {},
+  // 'message' skips when the identical alert was already sent in the window; 'type' skips on any alert of
+  // that type for the athlete (for alerts whose text carries changing numbers, like a projection).
+  dedupe?: 'message' | 'type',
 ) {
+  if (dedupe) {
+    const since = new Date(Date.now() - REPEAT_ALERT_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    let query = supabase
+      .from('notifications_log')
+      .select('id')
+      .eq('athlete_id', athleteId)
+      .eq('type', type)
+      .gte('sent_at', since)
+      .limit(1);
+    if (dedupe === 'message') query = query.eq('message', message);
+    const { data: recent } = await query;
+    if (recent && recent.length > 0) return;
+  }
+
   const { error } = await supabase
     .from('notifications_log')
     .insert({ athlete_id: athleteId, programme_id: programmeId, type, message });
@@ -218,7 +239,45 @@ async function checkAnomaly(athleteId: string, programmeId: string, athleteName:
   if (range > FLAT_PERFORMANCE_RANGE) return;
 
   const message = `${athleteName}: strength up >10% but performance flat for ${FLAT_PERFORMANCE_WEEKS}+ weeks — possible technique regression`;
-  await log(athleteId, programmeId, 'anomaly', message, false, true, '', `Anomaly — ${athleteName}`);
+  await log(athleteId, programmeId, 'anomaly', message, false, true, '', `Anomaly — ${athleteName}`, {}, 'message');
+}
+
+/** Performance dropping while RPE climbs over the last 3 logs — possible overreaching. Reuses the
+ *  'anomaly' type (and its constant message makes the repeat-suppression exact). */
+async function checkOverreach(athleteId: string, programmeId: string, athleteName: string, eventGroup: string | null) {
+  const { data: logs } = await supabase
+    .from('weekly_logs')
+    .select('week_number, best_performance, rpe')
+    .eq('athlete_id', athleteId)
+    .not('best_performance', 'is', null)
+    .not('rpe', 'is', null)
+    .order('week_number', { ascending: false })
+    .limit(6);
+  if (!logs || !detectOverreach(logs, directionFor(eventGroup))) return;
+
+  const message = `${athleteName}: performance is dropping while RPE is rising over the last 3 logs — possible overreaching, consider pulling back volume`;
+  await log(athleteId, programmeId, 'anomaly', message, false, true, '', `Overreach risk — ${athleteName}`, {}, 'message');
+}
+
+/** First time a training log reaches the qualifying standard. meet_qualified is the existing
+ *  "Qualified" success type, so this needs no schema change. */
+async function checkStandardReached(row: WeeklyLogRow, athleteName: string, qualifyingStandard: number | null, eventGroup: string | null) {
+  if (row.best_performance == null || qualifyingStandard == null) return;
+  const direction = directionFor(eventGroup);
+  const unit = eventGroup === 'sprints' ? 'seconds' : 'metres';
+
+  const { data: priorLogs } = await supabase
+    .from('weekly_logs')
+    .select('best_performance')
+    .eq('athlete_id', row.athlete_id)
+    .lt('week_number', row.week_number)
+    .not('best_performance', 'is', null);
+  const priorMarks = (priorLogs ?? []).map((l) => l.best_performance as number);
+
+  if (isFirstTimeAtStandard(row.best_performance, priorMarks, qualifyingStandard, direction)) {
+    const message = `${athleteName} reached the qualifying standard in training ✓ — ${formatPerformance(row.best_performance, unit)} (standard ${formatPerformance(qualifyingStandard, unit)})`;
+    await log(row.athlete_id, row.programme_id, 'meet_qualified', message, true, true, 'Standard reached! ✓', `Standard reached — ${athleteName}`);
+  }
 }
 
 async function checkQualifyingRisk(
@@ -246,7 +305,7 @@ async function checkQualifyingRisk(
   const gap = computeGap(projection.projected, qualifyingStandard, direction);
   if (gap > 0) {
     const message = `${athleteName}: projected ${formatPerformance(projection.projected, unit)} vs standard ${formatPerformance(qualifyingStandard, unit)} — qualifying at risk`;
-    await log(athleteId, programmeId, 'qualifying_risk', message, false, true, '', `Qualifying risk — ${athleteName}`);
+    await log(athleteId, programmeId, 'qualifying_risk', message, false, true, '', `Qualifying risk — ${athleteName}`, {}, 'type');
   }
 }
 
@@ -302,8 +361,10 @@ Deno.serve(async (req) => {
       const athleteName = athlete?.full_name ?? 'Athlete';
 
       await checkNewPB(row, athleteName, athlete?.event_group ?? null);
+      await checkStandardReached(row, athleteName, athlete?.qualifying_standard ?? null, athlete?.event_group ?? null);
       await checkHighRpe(row, athleteName);
       await checkAnomaly(row.athlete_id, row.programme_id, athleteName);
+      await checkOverreach(row.athlete_id, row.programme_id, athleteName, athlete?.event_group ?? null);
       await checkQualifyingRisk(
         row.athlete_id,
         row.programme_id,
@@ -348,6 +409,7 @@ Deno.serve(async (req) => {
         .eq('role', 'athlete');
       for (const athlete of athletes ?? []) {
         await checkAnomaly(athlete.id, programme.id, athlete.full_name);
+        await checkOverreach(athlete.id, programme.id, athlete.full_name, athlete.event_group);
         await checkQualifyingRisk(athlete.id, programme.id, athlete.full_name, athlete.qualifying_standard, athlete.event_group);
       }
     }
