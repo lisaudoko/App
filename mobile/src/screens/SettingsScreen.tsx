@@ -10,6 +10,7 @@ import { useThemeStore, type ThemeMode } from '@/theme/themeStore';
 import { useAuthStore } from '@/store/authStore';
 import { useTourStore } from '@/store/tourStore';
 import { repository } from '@/data/repository';
+import { exportResultsAsCsv } from '@/lib/exportResultsCsv';
 import { ROLE_LABEL, type AppNotification } from '@/data/types';
 import { Screen } from '@/components/Screen';
 import { ScreenHeader } from '@/components/ScreenHeader';
@@ -74,6 +75,24 @@ export function SettingsScreen() {
   const [removeTarget, setRemoveTarget] = useState<AssistantCoachRow | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
+
+  const [exporting, setExporting] = useState(false);
+  const [exportMessage, setExportMessage] = useState<string | null>(null);
+
+  async function handleExportResults() {
+    if (exporting) return;
+    setExporting(true);
+    setExportMessage(null);
+    try {
+      const { athletes, weeklyLogs } = await repository.getFullContext();
+      const rows = await exportResultsAsCsv(athletes, weeklyLogs);
+      if (rows === 0) setExportMessage('No logged results to export yet.');
+    } catch {
+      setExportMessage('Could not export results. Please try again.');
+    } finally {
+      setExporting(false);
+    }
+  }
 
   function refreshAssistantCoaches() {
     repository.getAssistantCoaches().then(setAssistantCoaches).catch(() => {});
@@ -252,9 +271,15 @@ export function SettingsScreen() {
                 icon="options-outline"
                 label="Manage programme"
                 onPress={() => router.push('/(coach)/settings/config')}
+              />
+              <SettingsLink
+                icon="download-outline"
+                label={exporting ? 'Exporting…' : 'Export results (CSV)'}
+                onPress={handleExportResults}
                 last
               />
             </Card>
+            {exportMessage && <Text style={{ fontSize: 13, color: colors.textMuted, marginTop: 6 }}>{exportMessage}</Text>}
 
             <Text style={{ fontSize: 13, fontWeight: '600', color: colors.textMuted, marginBottom: 8, marginTop: 16, textTransform: 'uppercase', letterSpacing: 0.4 }}>
               Assistant Coaches
