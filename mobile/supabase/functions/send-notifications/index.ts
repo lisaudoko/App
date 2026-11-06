@@ -314,7 +314,8 @@ async function checkMissingLogsForProgramme(programmeId: string) {
     .from('profiles')
     .select('id, full_name')
     .eq('programme_id', programmeId)
-    .eq('role', 'athlete');
+    .eq('role', 'athlete')
+    .neq('status', 'inactive'); // archived athletes aren't chased
   if (!athletes || athletes.length === 0) return;
 
   // An athlete's week_number is just how many logs they've made, so it can't be compared across
@@ -355,9 +356,14 @@ Deno.serve(async (req) => {
       const row = body.record as WeeklyLogRow;
       const { data: athlete } = await supabase
         .from('profiles')
-        .select('full_name, qualifying_standard, event_group')
+        .select('full_name, qualifying_standard, event_group, status')
         .eq('id', row.athlete_id)
         .single();
+      if (athlete?.status === 'inactive') {
+        return new Response(JSON.stringify({ ok: true, mode: 'insert', skipped: 'archived' }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
       const athleteName = athlete?.full_name ?? 'Athlete';
 
       await checkNewPB(row, athleteName, athlete?.event_group ?? null);
@@ -406,7 +412,8 @@ Deno.serve(async (req) => {
         .from('profiles')
         .select('id, full_name, qualifying_standard, event_group')
         .eq('programme_id', programme.id)
-        .eq('role', 'athlete');
+        .eq('role', 'athlete')
+        .neq('status', 'inactive');
       for (const athlete of athletes ?? []) {
         await checkAnomaly(athlete.id, programme.id, athlete.full_name);
         await checkOverreach(athlete.id, programme.id, athlete.full_name, athlete.event_group);

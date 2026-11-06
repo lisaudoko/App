@@ -29,11 +29,11 @@ import { InfoTip } from '@/components/InfoTip';
 export default function CoachAthleteDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors } = useAppTheme();
-  const { data, loading, refresh } = useProgrammeData();
+  const { data, loading, refresh, allAthletes } = useProgrammeData();
   const [meetResults, setMeetResults] = useState<{ entry: MeetEntry; meet: Meet }[]>([]);
   const [notes, setNotes] = useState<AthleteNote[]>([]);
 
-  const athlete = data.athletes.find((a) => a.id === id);
+  const athlete = allAthletes.find((a) => a.id === id);
   const logs = data.weeklyLogs[id ?? ''] ?? [];
   const weightUnit = useUnitsStore((s) => s.weightUnit);
   const rawTests = data.strengthTests[id ?? ''] ?? [];

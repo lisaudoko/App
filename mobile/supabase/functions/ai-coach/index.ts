@@ -70,7 +70,8 @@ Deno.serve(async (req) => {
         .from('profiles')
         .select('id, full_name, event, event_group, baseline_distance, qualifying_standard, qualifying_event')
         .eq('programme_id', coach.programme_id)
-        .eq('role', 'athlete'),
+        .eq('role', 'athlete')
+        .neq('status', 'inactive'),
       supabase.from('programmes').select('event_groups').eq('id', coach.programme_id).single(),
       supabase.from('programme_config').select('*').eq('programme_id', coach.programme_id).maybeSingle(),
     ]);

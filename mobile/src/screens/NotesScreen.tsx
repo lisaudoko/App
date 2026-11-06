@@ -60,7 +60,7 @@ export function NotesScreen() {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ athleteId?: string; new?: string; t?: string }>();
-  const { data: squad } = useProgrammeData();
+  const { data: squad, allAthletes } = useProgrammeData();
 
   const [notes, setNotes] = useState<AthleteNote[]>([]);
   const [loading, setLoading] = useState(true);
@@ -75,7 +75,7 @@ export function NotesScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const athletesById = useMemo(() => new Map(squad.athletes.map((a) => [a.id, a])), [squad.athletes]);
+  const athletesById = useMemo(() => new Map(allAthletes.map((a) => [a.id, a])), [allAthletes]);
 
   const load = React.useCallback(() => {
     setLoading(true);

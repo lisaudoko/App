@@ -25,7 +25,7 @@ import { MEET_TYPE_LABEL } from '@/screens/MeetsScreen';
 export default function MeetDetailScreen() {
   const { colors } = useAppTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { data: squad, loading: squadLoading } = useProgrammeData();
+  const { data: squad, loading: squadLoading, allAthletes } = useProgrammeData();
 
   const [meet, setMeet] = useState<Meet | null>(null);
   const [entries, setEntries] = useState<MeetEntry[]>([]);
@@ -79,7 +79,7 @@ export default function MeetDetailScreen() {
 
   const enteredAthleteIds = useMemo(() => new Set(entries.map((e) => e.athleteId)), [entries]);
   const availableAthletes = useMemo(() => squad.athletes.filter((a) => !enteredAthleteIds.has(a.id)), [squad.athletes, enteredAthleteIds]);
-  const athletesById = useMemo(() => new Map(squad.athletes.map((a) => [a.id, a])), [squad.athletes]);
+  const athletesById = useMemo(() => new Map(allAthletes.map((a) => [a.id, a])), [allAthletes]);
 
   function openPicker() {
     setPickerAthleteId(null);

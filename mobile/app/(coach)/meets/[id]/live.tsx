@@ -39,7 +39,7 @@ function groupFor(entry: MeetEntry, athlete: Athlete | undefined): EventGroup {
 export default function CompetitionDayScreen() {
   const { colors } = useAppTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { data: squad, loading: squadLoading } = useProgrammeData();
+  const { data: squad, loading: squadLoading, allAthletes } = useProgrammeData();
 
   const [meet, setMeet] = useState<Meet | null>(null);
   const [entries, setEntries] = useState<MeetEntry[]>([]);
@@ -68,7 +68,7 @@ export default function CompetitionDayScreen() {
     load();
   }, [load]);
 
-  const athletesById = useMemo(() => new Map(squad.athletes.map((a) => [a.id, a])), [squad.athletes]);
+  const athletesById = useMemo(() => new Map(allAthletes.map((a) => [a.id, a])), [allAthletes]);
 
   const groups = useMemo(() => {
     const byEvent = new Map<string, MeetEntry[]>();

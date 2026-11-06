@@ -24,6 +24,7 @@ export default function ManageSquadScreen() {
   const [resetResult, setResetResult] = useState<{ name: string; email: string; password: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [confirmResetId, setConfirmResetId] = useState<string | null>(null);
+  const [archivingId, setArchivingId] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -82,6 +83,25 @@ export default function ManageSquadScreen() {
     }
   }
 
+  /** Archive = status 'inactive': the athlete and all their data are kept, but they drop out of the
+   *  active squad, alerts, reminders and the plan's athlete count. Fully reversible, so no confirm step. */
+  async function handleSetArchived(athlete: Athlete, archived: boolean) {
+    const status = archived ? 'inactive' : 'active';
+    setArchivingId(athlete.id);
+    setError(null);
+    try {
+      await repository.updateProfile(athlete.id, { status });
+      setAthletes((prev) => prev.map((a) => (a.id === athlete.id ? { ...a, status } : a)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Could not ${archived ? 'archive' : 'restore'} that athlete`);
+    } finally {
+      setArchivingId(null);
+    }
+  }
+
+  const activeAthletes = athletes.filter((a) => a.status !== 'inactive');
+  const archivedAthletes = athletes.filter((a) => a.status === 'inactive');
+
   function resetMessage(r: { email: string; password: string }) {
     return `Your TRU Performance password has been reset.
 
@@ -93,7 +113,7 @@ Sign in with these, then choose a new password.`;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScreenHeader title="Manage squad" subtitle={`${athletes.length} athlete${athletes.length === 1 ? '' : 's'}`} onBack={() => router.back()} />
+      <ScreenHeader title="Manage squad" subtitle={`${activeAthletes.length} athlete${activeAthletes.length === 1 ? '' : 's'}${archivedAthletes.length > 0 ? ` · ${archivedAthletes.length} archived` : ''}`} onBack={() => router.back()} />
       {loading ? (
         <LoadingState />
       ) : (
@@ -121,9 +141,26 @@ Sign in with these, then choose a new password.`;
           {athletes.length === 0 && (
             <Text style={{ fontSize: 15, color: colors.textMuted, textAlign: 'center', marginTop: 40 }}>No athletes yet.</Text>
           )}
-          {athletes.map((athlete) => {
-            const confirming = confirmId === athlete.id;
-            return (
+          {activeAthletes.map((athlete) => renderRow(athlete, false))}
+          {archivedAthletes.length > 0 && (
+            <>
+              <Text style={{ fontSize: 13, fontWeight: '600', color: colors.textMuted, marginBottom: 8, marginTop: 16, textTransform: 'uppercase', letterSpacing: 0.4 }}>
+                Archived ({archivedAthletes.length})
+              </Text>
+              <Text style={{ fontSize: 13, color: colors.textMuted, marginBottom: 8, lineHeight: 18 }}>
+                Kept with all their results, but hidden from your squad and not counted toward your plan&apos;s athlete limit.
+              </Text>
+              {archivedAthletes.map((athlete) => renderRow(athlete, true))}
+            </>
+          )}
+        </Screen>
+      )}
+    </View>
+  );
+
+  function renderRow(athlete: Athlete, archived: boolean) {
+    const confirming = confirmId === athlete.id;
+    return (
               <Card key={athlete.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 16, fontWeight: '500', color: colors.text }}>{athlete.name}</Text>
@@ -131,6 +168,7 @@ Sign in with these, then choose a new password.`;
                     {athlete.event || 'No event set'} · {ATHLETE_STATUS_LABEL[athlete.status]}
                   </Text>
                 </View>
+                {!archived && (
                 <Pressable
                   onPress={() => handleResetPassword(athlete)}
                   disabled={resettingId === athlete.id}
@@ -151,6 +189,27 @@ Sign in with these, then choose a new password.`;
                   {confirmResetId === athlete.id && (
                     <Text style={{ fontSize: 13, fontWeight: '600', color: colors.accentText }}>Reset?</Text>
                   )}
+                </Pressable>
+                )}
+                <Pressable
+                  onPress={() => handleSetArchived(athlete, !archived)}
+                  disabled={archivingId === athlete.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={archived ? `Restore ${athlete.name} to the squad` : `Archive ${athlete.name}`}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 10,
+                    paddingVertical: 7,
+                    borderRadius: 8,
+                    borderWidth: archived ? 1 : 0,
+                    borderColor: colors.accent,
+                    opacity: archivingId === athlete.id ? 0.5 : 1,
+                  }}
+                >
+                  <Ionicons name={archived ? 'arrow-undo-outline' : 'archive-outline'} size={16} color={archived ? colors.accent : colors.textMuted} />
+                  {archived && <Text style={{ fontSize: 13, fontWeight: '600', color: colors.accent }}>Restore</Text>}
                 </Pressable>
                 <Pressable
                   onPress={() => handleRemove(athlete.id)}
@@ -176,10 +235,6 @@ Sign in with these, then choose a new password.`;
                   </Text>
                 </Pressable>
               </Card>
-            );
-          })}
-        </Screen>
-      )}
-    </View>
-  );
+    );
+  }
 }

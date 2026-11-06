@@ -1,19 +1,29 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { repository } from '@/data/repository';
 import { supabase } from '@/lib/supabase';
 import type { Athlete, Meet, AppNotification, StrengthTest, WeeklyLog } from '@/data/types';
 
 export interface ProgrammeData {
+  /** Active squad only — archived (status 'inactive') athletes are in archivedAthletes. */
   athletes: Athlete[];
+  archivedAthletes: Athlete[];
   weeklyLogs: Record<string, WeeklyLog[]>;
   strengthTests: Record<string, StrengthTest[]>;
   meets: Meet[];
   notifications: AppNotification[];
 }
 
-const EMPTY: ProgrammeData = { athletes: [], weeklyLogs: {}, strengthTests: {}, meets: [], notifications: [] };
+const EMPTY: ProgrammeData = { athletes: [], archivedAthletes: [], weeklyLogs: {}, strengthTests: {}, meets: [], notifications: [] };
 const CACHE_KEY = 'tru.cache.programmeData.v1';
+
+type RawProgrammeData = Omit<ProgrammeData, 'archivedAthletes'> & { archivedAthletes?: Athlete[] };
+
+/** Splits archived athletes out once, so every screen reading `data.athletes` gets the active squad. */
+function partitionArchived(raw: RawProgrammeData): ProgrammeData {
+  const all = [...raw.athletes, ...(raw.archivedAthletes ?? [])];
+  return { ...raw, athletes: all.filter((a) => a.status !== 'inactive'), archivedAthletes: all.filter((a) => a.status === 'inactive') };
+}
 
 /** Loads the coach's squad data, with realtime updates and an offline cache fallback. */
 export function useProgrammeData() {
@@ -28,7 +38,7 @@ export function useProgrammeData() {
   const load = useCallback(async () => {
     try {
       const [ctx, notifications] = await Promise.all([repository.getFullContext(), repository.getNotifications()]);
-      const fresh = { ...ctx, notifications };
+      const fresh = partitionArchived({ ...ctx, notifications });
       setData(fresh);
       setIsStale(false);
       setError(null);
@@ -36,7 +46,7 @@ export function useProgrammeData() {
     } catch (err) {
       const cached = await AsyncStorage.getItem(CACHE_KEY);
       if (cached) {
-        setData(JSON.parse(cached));
+        setData(partitionArchived(JSON.parse(cached)));
         setIsStale(true);
         setError(null);
       } else {
@@ -84,5 +94,9 @@ export function useProgrammeData() {
     };
   }, [load]);
 
-  return { data, loading, isStale, error, refresh: load };
+  // Active + archived, for screens that resolve an athlete from a stored id (meet history, notes) and
+  // must keep showing the name of someone who has since been archived.
+  const allAthletes = useMemo(() => [...data.athletes, ...data.archivedAthletes], [data.athletes, data.archivedAthletes]);
+
+  return { data, loading, isStale, error, refresh: load, allAthletes };
 }

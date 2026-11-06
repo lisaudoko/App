@@ -668,7 +668,7 @@ export default function SquadScreen() {
 
           <Text style={{ fontSize: 12, color: colors.textMuted, marginBottom: 6, fontWeight: '500' }}>Status</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
-            {[null, ...(Object.keys(ATHLETE_STATUS_LABEL) as AthleteStatus[])].map((s) => {
+            {[null, ...(Object.keys(ATHLETE_STATUS_LABEL) as AthleteStatus[]).filter((s) => s !== 'inactive')].map((s) => {
               const active = activeStatus === s;
               const label = s ? ATHLETE_STATUS_LABEL[s] : 'All';
               return (

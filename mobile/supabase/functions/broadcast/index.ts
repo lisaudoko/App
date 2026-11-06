@@ -53,7 +53,8 @@ Deno.serve(async (req) => {
         .from('profiles')
         .select('id')
         .eq('programme_id', coach.programme_id)
-        .eq('role', 'athlete');
+        .eq('role', 'athlete')
+        .neq('status', 'inactive'); // "whole squad" means the active squad
       if (squadError) throw squadError;
       targetIds = (squad ?? []).map((a) => a.id);
     } else {

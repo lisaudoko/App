@@ -18,7 +18,7 @@ import { InfoTip } from '@/components/InfoTip';
 export default function MeetSummaryScreen() {
   const { colors } = useAppTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { data: squad, loading: squadLoading } = useProgrammeData();
+  const { data: squad, loading: squadLoading, allAthletes } = useProgrammeData();
 
   const [meet, setMeet] = useState<Meet | null>(null);
   const [entries, setEntries] = useState<MeetEntry[]>([]);
@@ -44,7 +44,7 @@ export default function MeetSummaryScreen() {
     load();
   }, [load]);
 
-  const athletesById = useMemo(() => new Map(squad.athletes.map((a) => [a.id, a])), [squad.athletes]);
+  const athletesById = useMemo(() => new Map(allAthletes.map((a) => [a.id, a])), [allAthletes]);
 
   function handleNotesChange(text: string) {
     setNotes(text);

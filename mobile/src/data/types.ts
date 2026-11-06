@@ -14,7 +14,8 @@ export const ATHLETE_STATUS_LABEL: Record<AthleteStatus, string> = {
   active: 'Active',
   injured: 'Injured',
   rest: 'Rest',
-  inactive: 'Inactive',
+  // 'inactive' is the archive: hidden from the active squad, alerts, reminders and the plan's athlete count.
+  inactive: 'Archived',
 };
 
 export type Sex = 'male' | 'female';
