@@ -53,6 +53,8 @@ interface Row {
   alertMessage: string | null;
 }
 
+const REMIND_COOLDOWN_MS = 60 * 60 * 1000;
+
 export default function SquadScreen() {
   const { colors } = useAppTheme();
   const insets = useSafeAreaInsets();
@@ -73,6 +75,11 @@ export default function SquadScreen() {
   const [statSheet, setStatSheet] = useState<'logged' | 'missing' | 'alerts' | null>(null);
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
   const [dismissedAlertIds, setDismissedAlertIds] = useState<Set<string>>(new Set());
+  // athleteId -> when they were last reminded. broadcast has no rate limit of its own, so this keeps a
+  // double-tap (or a coach re-opening the sheet) from pinging the same athletes repeatedly.
+  const [remindedAt, setRemindedAt] = useState<Record<string, number>>({});
+  const [remindBusy, setRemindBusy] = useState(false);
+  const [remindMessage, setRemindMessage] = useState<string | null>(null);
 
   React.useEffect(() => {
     repository.getMyProgrammeJoinCode().then(setJoinCode).catch(() => {});
@@ -262,6 +269,34 @@ export default function SquadScreen() {
   const alertCount = alertRows.length;
   const statSheetRows = statSheet === 'logged' ? loggedRows : statSheet === 'missing' ? missingRows : statSheet === 'alerts' ? alertRows : [];
   const unreadNotifications = data.notifications.filter((n) => !n.read).length;
+
+  async function handleRemindAll() {
+    if (remindBusy) return;
+    const cutoff = Date.now() - REMIND_COOLDOWN_MS;
+    const targets = missingRows.filter((r) => (remindedAt[r.athlete.id] ?? 0) < cutoff);
+    const skipped = missingRows.length - targets.length;
+    if (targets.length === 0) {
+      setRemindMessage('Everyone missing was already reminded in the last hour.');
+      return;
+    }
+    setRemindBusy(true);
+    setRemindMessage(null);
+    try {
+      await repository.broadcastToSquad(
+        "Quick reminder to log your results for this week — it only takes a minute.",
+        targets.map((r) => r.athlete.id),
+      );
+      const now = Date.now();
+      setRemindedAt((prev) => ({ ...prev, ...Object.fromEntries(targets.map((r) => [r.athlete.id, now])) }));
+      setRemindMessage(
+        `Reminded ${targets.length} athlete${targets.length === 1 ? '' : 's'}${skipped > 0 ? ` · ${skipped} reminded in the last hour` : ''}.`,
+      );
+    } catch (err) {
+      setRemindMessage(err instanceof Error ? err.message : 'Could not send the reminder. Please try again.');
+    } finally {
+      setRemindBusy(false);
+    }
+  }
 
   function handleDismissMissing(athleteId: string) {
     setDismissedIds((prev) => new Set(prev).add(athleteId));
@@ -700,13 +735,26 @@ export default function SquadScreen() {
         </ScrollView>
       </Sheet>
 
-      <Sheet visible={statSheet != null} onClose={() => setStatSheet(null)} maxHeightPct="75%">
+      <Sheet
+        visible={statSheet != null}
+        onClose={() => {
+          setStatSheet(null);
+          setRemindMessage(null);
+        }}
+        maxHeightPct="75%"
+      >
         <View style={{ padding: 16, borderBottomWidth: 1, borderBottomColor: colors.border }}>
           <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text }}>
             {statSheet === 'logged' ? `Logged this week (${loggedCount})` : statSheet === 'missing' ? `Missing this week (${missingCount})` : `Alerts (${alertCount})`}
           </Text>
         </View>
         <ScrollView contentContainerStyle={{ padding: 16 }}>
+          {statSheet === 'missing' && missingRows.length > 0 && (
+            <>
+              <Button label={`Remind all (${missingRows.length})`} onPress={handleRemindAll} loading={remindBusy} />
+              {remindMessage && <Text style={{ fontSize: 13, color: colors.textMuted, marginBottom: 8 }}>{remindMessage}</Text>}
+            </>
+          )}
           {statSheetRows.length === 0 && <Text style={{ fontSize: 14, color: colors.textMuted }}>Nobody in this bucket.</Text>}
           {statSheetRows.map((row) => {
             const perfUnit = row.athlete.unit === 's' ? 'seconds' : 'metres';
